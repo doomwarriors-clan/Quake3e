@@ -266,15 +266,15 @@ static void Huff_addRef(huff_t* huff, byte ch) {
 }
 
 /* Get a symbol */
-static int Huff_Receive(node_t *node, int *ch, byte *fin) {
-	while (node && node->symbol == INTERNAL_NODE) {
+static int Huff_Receive(node_t *node, int *ch, byte *fin, int maxbits) {
+	while (node && node->symbol == INTERNAL_NODE && bloc < maxbits) {
 		if (get_bit(fin)) {
 			node = node->right;
 		} else {
 			node = node->left;
 		}
 	}
-	if (!node) {
+	if (!node || node->symbol == INTERNAL_NODE) {
 		return 0;
 //		Com_Error(ERR_DROP, "Illegal tree!");
 	}
@@ -340,21 +340,30 @@ void Huff_Decompress(msg_t *mbuf, int offset) {
 	}
 	bloc = 16;
 
-	for ( j = 0; j < cch; j++ ) {
-		ch = 0;
-		// don't overflow reading from the messages
-		// FIXME: would it be better to have an overflow check in get_bit ?
-		if ( (bloc >> 3) > size ) {
-			seq[j] = 0;
-			break;
-		}
-		Huff_Receive(huff.tree, &ch, buffer);				/* Get a character */
-		if ( ch == NYT ) {								/* We got a NYT, get the symbol associated with it */
-			ch = 0;
-			for ( i = 0; i < 8; i++ ) {
-				ch = (ch<<1) + get_bit(buffer);
-			}
-		}
+    const int maxbits = size * 8;
+    for ( j = 0; j < cch; j++ ) {
+        ch = 0;
+        if ( bloc >= maxbits ) {
+            seq[j] = 0;
+            cch = j + 1;
+            break;
+        }
+        Huff_Receive(huff.tree, &ch, buffer, maxbits);
+        if ( ch == NYT ) {
+            ch = 0;
+            if ( bloc + 8 > maxbits ) {
+                seq[j] = 0;
+                cch = j + 1;
+                break;
+            }
+            for ( i = 0; i < 8; i++ ) {
+                ch = (ch<<1) + get_bit(buffer);
+            }
+        } else if ( ch == 0 && bloc >= maxbits ) {
+            seq[j] = 0;
+            cch = j + 1;
+            break;
+        }
 
 		seq[j] = ch;									/* Write symbol */
 
@@ -402,6 +411,13 @@ void Huff_Compress(msg_t *mbuf, int offset) {
 	}
 
 	bloc += 8;												// next byte
+
+	if ( (bloc >> 3) + offset > mbuf->maxsize ) {
+		Com_Printf( S_COLOR_YELLOW "%s: compressed size %i exceeds buffer size %i\n",
+			__func__, (bloc >> 3) + offset, mbuf->maxsize );
+		mbuf->overflowed = qtrue;
+		return;
+	}
 
 	mbuf->cursize = (bloc>>3) + offset;
 	Com_Memcpy(mbuf->data+offset, seq, (bloc>>3));

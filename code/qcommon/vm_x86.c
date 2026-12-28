@@ -1995,7 +1995,7 @@ static void EmitAlign( int align )
 {
 	int i, n;
 
-	n = compiledOfs & ( align - 1 );
+	n = ( align - compiledOfs ) & ( align - 1 );
 
 	for ( i = 0; i < n; i++ )
 		emit_nop();
@@ -2450,18 +2450,25 @@ static void EmitBCPYFunc( vm_t *vm )
 	{
 		mov_rx_imm32( R_EAX, vm->dataMask );	// mov eax, datamask
 
-		emit_and_rx( R_ESI, R_EAX );			// and esi, eax
-		emit_and_rx( R_EDI, R_EAX );			// and edi, eax
+		emit_and_rx( R_ESI, R_EAX );			// and esi, eax (src &= dataMask)
+		emit_and_rx( R_EDI, R_EAX );			// and edi, eax (dst &= dataMask)
 
-		emit_lea_base_index( R_EDX, R_ESI, R_ECX ); // lea edx, [esi + ecx]
-		emit_and_rx( R_EDX, R_EAX );			// and edx, eax - apply data mask
-		emit_sub_rx( R_EDX, R_ESI );			// sub edx, esi - source-adjusted counter
+		mov_rx_imm32( R_EAX, vm->dataMask + 1 ); // mov eax, dataLength
 
-		emit_add_rx( R_EDX, R_EDI );			// add edx, edi
-		emit_and_rx( R_EDX, R_EAX );			// and edx, eax - apply data mask
-		emit_sub_rx( R_EDX, R_EDI );			// sub edx, edi - destination-adjusted counter
-		emit_mov_rx( R_ECX, R_EDX );			// mov ecx, edx
+		emit_mov_rx( R_EDX, R_EAX );			// mov edx, dataLength
+		emit_sub_rx( R_EDX, R_ESI );			// sub edx, esi (maxSrc = dataLength - src)
+		emit_cmp_rx( R_ECX, R_EDX );			// cmp ecx, edx
+		EmitString( "76 02" );					// jbe +2
+		emit_mov_rx( R_ECX, R_EDX );			// mov ecx, edx (2 bytes: 89 D1)
+
+		emit_mov_rx( R_EDX, R_EAX );			// mov edx, dataLength
+		emit_sub_rx( R_EDX, R_EDI );			// sub edx, edi (maxDst = dataLength - dst)
+		emit_cmp_rx( R_ECX, R_EDX );			// cmp ecx, edx
+		EmitString( "76 02" );					// jbe +2
+		emit_mov_rx( R_ECX, R_EDX );			// mov ecx, edx (2 bytes: 89 D1)
 	}
+
+	emit_shr_rx_imm( R_ECX, 2 );				// shr ecx, 2 (bytes -> dwords)
 
 	emit_add_rx( R_ESI | R_REX, R_EBX );	// add rsi, rbx
 	emit_add_rx( R_EDI | R_REX, R_EBX );	// add rdi, rbx
@@ -2513,48 +2520,84 @@ static void EmitFloatJump( instruction_t *i, int op, int addr, int shouldNaNChec
 
 static void EmitPSOFFunc( vm_t *vm )
 {
+#if idx64 && defined(_WIN32)
+	emit_op_rx_imm32( X_SUB, R_ESP | R_REX, 40 );
+#endif
 	mov_rx_ptr( R_EAX, &badStackPtr ); // mov eax, &badStackPtr
 	EmitString( "FF 10" );		// call [eax]
+#if idx64 && defined(_WIN32)
+	emit_op_rx_imm32( X_ADD, R_ESP | R_REX, 40 );
+#endif
 	emit_ret();					// ret
 }
 
 
 static void EmitOSOFFunc( vm_t *vm )
 {
+#if idx64 && defined(_WIN32)
+	emit_op_rx_imm32( X_SUB, R_ESP | R_REX, 40 );
+#endif
 	mov_rx_ptr( R_EAX, &badOpStackPtr ); // mov eax, &badOpStackPtr
 	EmitString( "FF 10" );		// call [eax]
+#if idx64 && defined(_WIN32)
+	emit_op_rx_imm32( X_ADD, R_ESP | R_REX, 40 );
+#endif
 	emit_ret();					// ret
 }
 
 
 static void EmitBADJFunc( vm_t *vm )
 {
+#if idx64 && defined(_WIN32)
+	emit_op_rx_imm32( X_SUB, R_ESP | R_REX, 40 );
+#endif
 	mov_rx_ptr( R_EAX, &badJumpPtr ); // mov eax, &badJumpPtr
 	EmitString( "FF 10" );		// call [eax]
+#if idx64 && defined(_WIN32)
+	emit_op_rx_imm32( X_ADD, R_ESP | R_REX, 40 );
+#endif
 	emit_ret();					// ret
 }
 
 
 static void EmitERRJFunc( vm_t *vm )
 {
+#if idx64 && defined(_WIN32)
+	emit_op_rx_imm32( X_SUB, R_ESP | R_REX, 40 );
+#endif
 	mov_rx_ptr( R_EAX, &errJumpPtr ); // mov eax, &errJumpPtr
 	EmitString( "FF 10" );		// call [eax]
+#if idx64 && defined(_WIN32)
+	emit_op_rx_imm32( X_ADD, R_ESP | R_REX, 40 );
+#endif
 	emit_ret();					// ret
 }
 
 
 static void EmitDATRFunc( vm_t *vm )
 {
+#if idx64 && defined(_WIN32)
+	emit_op_rx_imm32( X_SUB, R_ESP | R_REX, 40 );
+#endif
 	mov_rx_ptr( R_EAX, &badDataReadPtr ); // mov eax, &badDataReadPtr
 	EmitString( "FF 10" );		// call [eax]
+#if idx64 && defined(_WIN32)
+	emit_op_rx_imm32( X_ADD, R_ESP | R_REX, 40 );
+#endif
 	emit_ret();					// ret
 }
 
 
 static void EmitDATWFunc( vm_t *vm )
 {
+#if idx64 && defined(_WIN32)
+	emit_op_rx_imm32( X_SUB, R_ESP | R_REX, 40 );
+#endif
 	mov_rx_ptr( R_EAX, &badDataWritePtr ); // mov eax, &badDataWritePtr
 	EmitString( "FF 10" );		// call [eax]
+#if idx64 && defined(_WIN32)
+	emit_op_rx_imm32( X_ADD, R_ESP | R_REX, 40 );
+#endif
 	emit_ret();					// ret
 }
 
@@ -4095,7 +4138,7 @@ __compile:
 				rx[0] = load_rx_opstack( R_EDX | FORCED ); dec_opstack(); // edx - src
 				rx[1] = load_rx_opstack( R_EAX | FORCED ); dec_opstack(); // eax - dst
 				rx[2] = alloc_rx( R_ECX | FORCED );		// flush and reserve ecx register
-				mov_rx_imm32( rx[2], ci->value >> 2 );	// mov ecx, 0x12345678 / 4
+				mov_rx_imm32( rx[2], ci->value );		// mov ecx, byte count
 				EmitCallOffset( FUNC_BCPY );
 				unmask_rx( rx[2] );
 				unmask_rx( rx[1] );
