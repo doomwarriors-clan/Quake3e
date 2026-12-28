@@ -1796,7 +1796,11 @@ void BotFreeItemWeights(int goalstate)
 		gs->itemweightconfig = NULL;
 		gs->weightconfig_owned = qfalse;
 	} //end if
-	if (gs->itemweightindex) FreeMemory(gs->itemweightindex);
+	if (gs->itemweightindex)
+	{
+		FreeMemory(gs->itemweightindex);
+		gs->itemweightindex = NULL;
+	}
 	// no config anymore: reset the generation counter (0 = no config)
 	gs->weightconfig_gen = 0;
 } //end of the function BotFreeItemWeights
